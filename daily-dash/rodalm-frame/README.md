@@ -116,7 +116,7 @@ of the driver, where the tallest thing is the cell (12.35). See the next two sec
 | FPC adapter 18 × 32 × 5 (M) | 21.2…39.2, 10.5…42.5 | Taped to the glass through the opening |
 | Carrier 30 × 70 + driver | −39…−9, −22…48 | Four pegs, flush with the board's top (a peg standing proud would meet a header body). Driver on the top 48, socket edge toward the adapter, **antenna end up** |
 | bq25185 | −46…−14, −62…−35.7 | Four Ø6.5 posts, 4.5 tall, with M2 inserts |
-| USB-C pigtail | (−31, −29.25), in the lid | The 6-wire part's panel hole, **13.6 × 6.8**, R1.3 corners. The stand's `.scad` had 6.3, which was a hair tight on the printed lid |
+| USB-C pigtail | (−21, −29.25), in the lid. Moved 10 toward the middle: at −31 its body blocked the charger's port below it | The 6-wire part's panel hole, **13.6 × 6.8**, R1.3 corners. The stand's `.scad` had 6.3, which was a hair tight on the printed lid |
 | Cell 44 × 49 | −6.5…37.5, −66…−17 | L-shaped corner fences, 3 tall |
 | Corner bosses | (±44.1, ±69.1) | Ø8, with M2.5 inserts for the lid |
 | Tab wells | top X 16.7 · bottom X −10 · left and right Y 15 | 14 wide, so a tab can be a few mm off and still land |
@@ -132,8 +132,8 @@ of the driver, where the tallest thing is the cell (12.35). See the next two sec
   2.0 panel like the stand's. A boss under the lid carries the panel. Its sides slope out 2:1
   into the lid plate, not a straight step, so the panel is braced while you push the pigtail
   through (`USB_BOSS_GRADE`). The body reaches 12 into the cassette, clear of the charger and
-  the driver. A straight plug still stands out of the back,
-  so on a wall it runs on the cell, or on a right-angle plug.
+  the driver. A straight plug still stands out of the back, so on a wall it runs on the
+  cell, or on a right-angle plug.
 - **Easel strut**, replacing the stand that was stamped into the backboard. It **folds into a
   pocket in the lid**, 1.25 below the lid's back face, so with it folded the back is flat. It
   turns on a captive **Ø2 × 30.8 rod** through two hinge walls in the pocket. A finger scoop
@@ -175,14 +175,16 @@ of the driver, where the tallest thing is the cell (12.35). See the next two sec
 | Pigtail VBUS / GND | bq25185 **DC-in + / −** | 26 AWG, ~60 mm, slack for the lid |
 | Cell red / black | bq25185 **BATT** JST-PH | the pack's own leads |
 | Cell yellow (10 k NTC) | bq25185 **TH**, after cutting the TH jumper | |
-| bq25185 **LOAD +** | driver **5V**, J3 pin 19 | 26 AWG |
+| bq25185 **LOAD +** | driver **5V**, J3 pin 19 (silkscreen **5V**) | 26 AWG |
 | bq25185 **LOAD −** | driver **GND** | 26 AWG |
 | bq25185 **BAT monitor +** | **R1** 100 kΩ soldered at the pad, then a wire to the carrier | 28–30 AWG |
-| tap wire | **GPIO 35**, J3 pin 6, with **R2** 100 kΩ and **C1** 100 nF to GND at the pin | |
-| pigtail VBUS | **R3** 100 kΩ → **GPIO 34**, J3 pin 5, with **R4** 150 kΩ to GND at the pin | 28–30 AWG |
+| tap wire | **GPIO 35**, J3 pin 6 (silkscreen **P35**), with **R2** 100 kΩ and **C1** 100 nF to GND at the pin | |
+| pigtail VBUS | **R3** 100 kΩ → **GPIO 34**, J3 pin 5 (silkscreen **P34**), with **R4** 150 kΩ to GND at the pin | 28–30 AWG |
 
 Header pins are from the Rev 3 schematic in
-[`stand-4.2in/fusion/vendor/downloaded/`](../../stand-4.2in/fusion/vendor/downloaded/).
+[`stand-4.2in/fusion/vendor/downloaded/`](../../stand-4.2in/fusion/vendor/downloaded/). The
+board's silkscreen names the pins rather than numbering them; along J3 from the 3V3 end they
+read 3V3, EN, SVP, SVN, P34, P35, P32, … 5V.
 GPIO 4 gates the panel's supply rail and isn't free. GPIO 32 and 33 are kept for buttons.
 
 ### Battery sense: the four rules

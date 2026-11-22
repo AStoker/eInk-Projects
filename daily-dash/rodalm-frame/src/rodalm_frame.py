@@ -116,7 +116,8 @@ LEDGE_FOAM = 0.0                           # set if the tab needs packing
 # README).  Body 12.0 x 5.3 x 12 behind a 16.7 x 10.3 x 2.0 flange.  The flange
 # sits in a recess, flush with the lid's back, on a 2 mm panel like the stand's.
 USB_HOLE = (13.6, 6.8, 1.3)   # the stand's 6.3 was a hair tight on the printed lid: +0.5
-USB_AT = (-31.0, -29.25)
+USB_AT = (-21.0, -29.25)       # 10 toward the middle from the stand's -31: the body
+                               #   blocked the charger's port beneath it
 USB_BODY = (12.0, 5.3, 12.0)
 USB_FLANGE = (16.7, 10.3, 2.0)
 USB_FLANGE_R = 1.0

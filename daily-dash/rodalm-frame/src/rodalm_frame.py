@@ -36,7 +36,7 @@ from pathlib import Path
 
 from build123d import (Align, Axis, Box, Circle, Compound, Cone, Cylinder, Kind, Mesher,
                        fillet, offset, Plane, Polygon, Pos, Rectangle, RectangleRounded, Rot,
-                       SlotCenterToCenter, Text, export_step, extrude)
+                       SlotCenterToCenter, Text, export_step, extrude, loft)
 
 # ===========================================================================
 # PARAMETERS
@@ -115,7 +115,7 @@ LEDGE_FOAM = 0.0                           # set if the tab needs packing
 # USB-C pigtail: the 6-wire part's panel hole (the stand's .scad, newer than its
 # README).  Body 12.0 x 5.3 x 12 behind a 16.7 x 10.3 x 2.0 flange.  The flange
 # sits in a recess, flush with the lid's back, on a 2 mm panel like the stand's.
-USB_HOLE = (13.6, 6.3, 1.3)
+USB_HOLE = (13.6, 6.8, 1.3)   # the stand's 6.3 was a hair tight on the printed lid: +0.5
 USB_AT = (-31.0, -29.25)
 USB_BODY = (12.0, 5.3, 12.0)
 USB_FLANGE = (16.7, 10.3, 2.0)
@@ -123,6 +123,8 @@ USB_FLANGE_R = 1.0
 USB_PANEL = 2.0         # panel the body snaps through: the old lid's thickness
 USB_CLR = 0.3           # around the flange, per side
 USB_BOSS_WALL = 1.6
+USB_BOSS_GRADE = 2.0    # the boss's sides run out this much per unit of height into the
+                        #   lid, so the panel is braced as the pigtail is pushed through
 
 # keyholes, for hanging on a wall
 KEY_AT = [(-32.0, 60.0), (32.0, 60.0)]
@@ -172,10 +174,11 @@ PLATES = [
     ("Mat + lid (smooth sheet)", [["mat", "lid"]]),
     ("Cassette + strut", [["cassette", "strut"]]),
     ("Fit test: coupons + insert gauge", [["coupon_mat", "coupon_cassette"], ["gauge"]]),
+    ("USB-C fit test", [["coupon_usb"]]),
 ]
 PART_NAMES = {"mat": "Mat", "lid": "Lid", "cassette": "Cassette", "strut": "Strut",
               "coupon_mat": "Coupon - mat", "coupon_cassette": "Coupon - cassette",
-              "gauge": "Insert gauge"}
+              "gauge": "Insert gauge", "coupon_usb": "Coupon - USB-C"}
 
 # ===========================================================================
 # DERIVED
@@ -489,8 +492,13 @@ def add_usb_recess(lid):
     fw, fh, ft = USB_FLANGE
     z = usb_seat()
     pw, ph = fw + 2 * USB_CLR, fh + 2 * USB_CLR
-    lid += rbox(pw + 2 * USB_BOSS_WALL, ph + 2 * USB_BOSS_WALL, USB_FLANGE_R + USB_BOSS_WALL,
-                z - USB_PANEL, Z_LID0 + 0.01, *USB_AT)
+    # The boss under the panel: a sloped skirt, not a straight step, running out
+    # USB_BOSS_GRADE per unit of height to meet the lid plate.
+    z0, z1 = z - USB_PANEL, Z_LID0 + 0.01
+    run = USB_BOSS_GRADE * (z1 - z0)
+    bw, bh, br = pw + 2 * USB_BOSS_WALL, ph + 2 * USB_BOSS_WALL, USB_FLANGE_R + USB_BOSS_WALL
+    lid += loft([Pos(*USB_AT, z0) * RectangleRounded(bw, bh, br),
+                 Pos(*USB_AT, z1) * RectangleRounded(bw + 2 * run, bh + 2 * run, br + run)])
     lid -= rbox(pw, ph, USB_FLANGE_R, z, Z_BACK + 1, *USB_AT)
     lid -= rbox(uw, uh, ur, z - USB_PANEL - 1, Z_BACK + 1, *USB_AT)
     return lid
@@ -573,7 +581,7 @@ def ring(width, z0, z1):
             - bx(-OUT_W / 2 + width, OUT_W / 2 - width, -OUT_H / 2 + width, OUT_H / 2 - width, z0 - 1, z1 + 1))
 
 
-def make_coupons(mat, cassette):
+def make_coupons(mat, cassette, lid):
     rib_box = bx(OPEN_A[0] + 6, OUT_W / 2 + 1, RIB_Y0 - 6, max(RIB_Y1, OPEN_A[3]) + 6, -1, 0)
     keep_mat = ring(6.0, Z_MAT0 - 1, Z_MAT1 + 1) + \
         bx(OPEN_A[0] + 6, OUT_W / 2 + 1, RIB_Y0 - 6, max(RIB_Y1, OPEN_A[3]) + 6, Z_MAT0 - 1, Z_MAT1 + 1)
@@ -586,7 +594,11 @@ def make_coupons(mat, cassette):
                                                 -WELL_W / 2 - WELL_WALL - 1, WELL_W / 2 + WELL_WALL + 1,
                                                 Z_CAS0 - 1, TAB_Z + LEDGE_FOAM + 1.0)
     ccas = cassette & keep_cas
-    return cmat, ccas
+    # the lid around the USB-C opening: flange recess, slot and boss, to try the
+    # pigtail before printing the whole lid
+    x, y = USB_AT
+    cusb = lid & bx(x - 17, x + 17, y - 14, y + 14, Z_LID0 - 10, Z_BACK + 1)
+    return cmat, ccas, cusb
 
 
 GAUGE_M25 = (3.2, 3.4, 3.6, 3.8)
@@ -709,6 +721,7 @@ def print_parts(p, coupons, gauge):
         "coupon_mat": on_bed(coupons[0]),
         "coupon_cassette": on_bed(coupons[1]),
         "gauge": on_bed(gauge),
+        "coupon_usb": on_bed(coupons[2], flip=True),   # back face down, like the lid
     }
 
 
@@ -892,9 +905,10 @@ def main():
         print(f"  {'ok ' if ok else 'BAD'} {name:<34} {v:9.3f} mm3   (expect {expect})")
     if mode == "check":
         return 1 if bad else 0
-    coupons = make_coupons(p["mat"], p["cassette"])
+    coupons = make_coupons(p["mat"], p["cassette"], p["lid"])
     gauge = make_gauge()
-    for name, s in (("coupon_mat", coupons[0]), ("coupon_cassette", coupons[1]), ("gauge", gauge)):
+    for name, s in (("coupon_mat", coupons[0]), ("coupon_cassette", coupons[1]),
+                    ("coupon_usb", coupons[2]), ("gauge", gauge)):
         n = len(s.solids())
         print(f"  {name}: {n} body" + ("" if n == 1 else "  <-- BAD"))
         if n != 1:

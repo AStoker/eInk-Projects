@@ -17,7 +17,7 @@ the back plane.
 
 | | |
 |---|---|
-| [`3mf/rodalm-frame.3mf`](3mf/rodalm-frame.3mf) | **One OrcaSlicer project with every part**, on three named plates, already in print orientation. No rotating, no supports (the lid's pocket floor is a bridge: see Printing) |
+| [`3mf/rodalm-frame.3mf`](3mf/rodalm-frame.3mf) | **One OrcaSlicer project with every part**, on four named plates, already in print orientation. No rotating, no supports (the lid's pocket floor is a bridge: see Printing) |
 | [`slicer/orca_project_settings.config`](slicer/orca_project_settings.config) | Your AD5M Pro presets, copied from the stand's Orca projects; the 3MF carries them |
 | [`step/`](step/) | Each part, plus `rodalm-assembly.step` with the boards, for Fusion |
 | [`renders/`](renders/) | Built from the model by `tools/render.py` |
@@ -98,13 +98,14 @@ board) → lid.** The frame's own tabs clamp the stack against the front lip.
 | Clearance | 22.45 | 22.95 |
 | Lid | 22.95 | **24.95** |
 
-The frame is 25.0 deep inside, so **the lid sits 0.05 inside the back edge: flush**. The
-strut's pocket reaches into the cassette below the lid, down to **17.5**, but only right of
-the driver, where the tallest thing is the cell (12.35). See the next section. Getting
+The frame is 25.0 deep inside, so **the lid sits 0.05 inside the back edge: flush**. Getting
 there cost two things against the plan: the floor went from 1.6 to 1.4, and the air under the
 carrier from 2.5 to 1.5. **So the header tails under the carrier have to be flush-cut to
-under 1.5, solder included.** If you'd rather not, set `CARRIER_LIFT = 2.5` and the lid stands
-1 mm proud of the back edge. Nobody sees that from the front, and nothing else moves.
+under 1.5, solder included.** (`CARRIER_LIFT = 2.5` would leave the lid 1 mm proud of the back
+edge, which breaks hanging it flat on a wall.)
+
+The strut's pocket reaches into the cassette below the lid, down to **17.5**, but only right
+of the driver, where the tallest thing is the cell (12.35). See the next two sections.
 
 ## Layout, seen from the back
 
@@ -115,7 +116,7 @@ under 1.5, solder included.** If you'd rather not, set `CARRIER_LIFT = 2.5` and 
 | FPC adapter 18 × 32 × 5 (M) | 21.2…39.2, 10.5…42.5 | Taped to the glass through the opening |
 | Carrier 30 × 70 + driver | −39…−9, −22…48 | Four pegs, flush with the board's top (a peg standing proud would meet a header body). Driver on the top 48, socket edge toward the adapter, **antenna end up** |
 | bq25185 | −46…−14, −62…−35.7 | Four Ø6.5 posts, 4.5 tall, with M2 inserts |
-| USB-C pigtail | (−31, −29.25), in the lid | The 6-wire part's panel hole, **13.6 × 6.3**, R1.3 corners (from the stand's `.scad`; its README's 14.3 × 5.0 is older) |
+| USB-C pigtail | (−31, −29.25), in the lid | The 6-wire part's panel hole, **13.6 × 6.8**, R1.3 corners. The stand's `.scad` had 6.3, which was a hair tight on the printed lid |
 | Cell 44 × 49 | −6.5…37.5, −66…−17 | L-shaped corner fences, 3 tall |
 | Corner bosses | (±44.1, ±69.1) | Ø8, with M2.5 inserts for the lid |
 | Tab wells | top X 16.7 · bottom X −10 · left and right Y 15 | 14 wide, so a tab can be a few mm off and still land |
@@ -128,8 +129,10 @@ under 1.5, solder included.** If you'd rather not, set `CARRIER_LIFT = 2.5` and 
   Ø8 hole and the frame drops onto the 4.2 slot. The head ends up inside the cassette, where
   there's clear space.
 - **USB-C, recessed.** The pigtail's flange sits in a pocket, flush with the lid's back, on a
-  2.0 panel like the stand's (a boss under the lid carries it). The body reaches 12 into the
-  cassette, clear of the charger and the driver. A straight plug still stands out of the back,
+  2.0 panel like the stand's. A boss under the lid carries the panel. Its sides slope out 2:1
+  into the lid plate, not a straight step, so the panel is braced while you push the pigtail
+  through (`USB_BOSS_GRADE`). The body reaches 12 into the cassette, clear of the charger and
+  the driver. A straight plug still stands out of the back,
   so on a wall it runs on the cell, or on a right-angle plug.
 - **Easel strut**, replacing the stand that was stamped into the backboard. It **folds into a
   pocket in the lid**, 1.25 below the lid's back face, so with it folded the back is flat. It
@@ -235,6 +238,7 @@ part fits the 220 × 220 × 220 bed with 4 mm to spare at the edges.
 | 1 · Mat + lid (smooth sheet) | mat face down, **lid back face down** | The mat's face is the visible one, so this plate goes on the **smooth sheet**. Pick that sheet in the plate's settings if your profile has it, or just swap the sheet. The lid's back is flat now, so it prints on its back and gets the smooth finish too |
 | 2 · Cassette + strut | cassette floor down, strut back face down | Cassette 21.4 tall; the strut's heel stop faces up |
 | 3 · Fit test: coupons + insert gauge | both coupons, the gauge | Already printed and passed; kept so the project is complete |
+| 4 · USB-C fit test | the lid around the USB-C opening, back face down | 34 × 28 × 4, a few minutes. Push the pigtail through before reprinting the whole lid |
 
 The plate layout is set by `PLATES` at the top of `src/rodalm_frame.py` (rows of parts,
 `PART_GAP` between them). The script refuses to write a plate that doesn't fit the bed.
@@ -260,6 +264,9 @@ inside the pocket.
    - A tab that misses its well: measure it and set its fraction in `TABS`.
 4. **Ribbon.** Lay the panel in the mat coupon's ribbon-side strip. The tail should leave the
    glass flat and fold back through the cassette coupon's opening without strain.
+5. **USB-C.** The pigtail should push through the slot and snap home, with the flange flush
+   in its recess. If it's still tight, step `USB_HOLE`; if the flange doesn't sit flush, step
+   `USB_CLR`.
 
 ---
 

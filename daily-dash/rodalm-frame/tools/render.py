@@ -69,7 +69,7 @@ def main():
          f"Standing: lean {M.LEAN:.1f} deg, footprint {M.FOOTPRINT:.0f} mm", parallel=True)
     shot([(m["moulding"], WOOD), (p["mat"], "#f4f2ec"), (m["glass"], "#d9d8d2")], "06-front.png",
          [(0, 0, -300), (0, 0, 0), (0, 1, 0)], "From the front (cover off)", parallel=True)
-    cm, cc = M.make_coupons(p["mat"], p["cassette"])
+    cm, cc, _ = M.make_coupons(p["mat"], p["cassette"], p["lid"])
     shot([(cc, CAS), (Pos(0, 0, -6) * cm, "#f4f2ec"), (Pos(0, -95, 0) * M.make_gauge(), "#c8a24a")],
          "07-coupons.png", [(150, 130, 230), (0, -10, 0), (0, 1, 0)],
          "Fit coupons, cut from the real parts, and the insert gauge")

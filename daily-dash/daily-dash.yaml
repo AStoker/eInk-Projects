@@ -10,6 +10,7 @@
 #   SPI:     CLK = GPIO13, MOSI = GPIO14   (non-standard pins)
 #   Control: CS  = GPIO15, DC   = GPIO27, RST = GPIO26, BUSY = GPIO25
 #   Battery: GPIO35 via a 100k/100k divider  (ADC1 -- ADC2 is dead under WiFi)
+#   USB in:  GPIO34 via 100k/150k from VBUS  (also the deep-sleep wake pin)
 #   GPIO4 is NOT free: on this board it gates the panel's supply rail.
 #   Every one of these is a substitution in packages/defaults.yaml.
 #

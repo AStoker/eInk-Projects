@@ -138,6 +138,12 @@ substitutions:
   batt_adc_pin: GPIO35
   batt_divider: '2.0'
 
+  # --- usb power ------------------------------------------------------------
+  # The USB-present divider, R3 100k / R4 150k from the pigtail's VBUS: 3.0 V
+  # with the cable in. Must be an RTC pin, because it is also the deep-sleep
+  # wake pin -- GPIO34 is, and is input-only, which is all it needs.
+  usb_sense_pin: GPIO34
+
   # Sampled fast because a sleeping board is awake for ~25 s and the 60 s
   # default would never fire inside one.
   batt_interval: 1s

@@ -6,11 +6,17 @@
 #
 # THE WAY BACK IN. The case has no opening for the driver board's USB-C, so OTA
 # is the only route once it is assembled, and a sleeping board is reachable for
-# only those ~25 s. Two things keep it reachable:
+# only those ~25 s. Three things keep it reachable:
 #
-#   1. ${ha_disable_deep_sleep}
+#   1. USB power. While the charging cable is in, the board stays up and keeps
+#      redrawing every ${sleep_duration} -- the cable is paying, so there is
+#      nothing to save. Plugging in wakes a sleeping board at once, and pulling
+#      the cable puts it back to sleep as soon as any draw in flight finishes.
+#      Needs the USB-present divider on ${usb_sense_pin} (R3/R4 in
+#      rodalm-frame/README.md).
+#   2. ${ha_disable_deep_sleep}
 #      turned ON holds the board up for as long as it stays on.
-#   2. Any COLD boot -- power-up, reset, fresh flash -- stays up for
+#   3. Any COLD boot -- power-up, reset, fresh flash -- stays up for
 #      ${cold_boot_awake} whatever that toggle says. This is the bootstrap
 #      window, for when the helper does not exist yet or HA is unreachable.
 #
@@ -21,7 +27,7 @@
 # Every duration named below is a substitution in packages/defaults.yaml.
 #
 # Defines: wake_cycle, sleep_or_stay, deep_sleep_ctl, deep_sleep_disable_ha,
-#          api_fail_streak, want_refresh.
+#          usb_power, usb_hold, api_fail_streak, want_refresh.
 # Consumes: epaper_display, agenda_json, display_mode, blob_fetcher,
 #           image_revision, render_mode, sys_time.
 # ============================================================================
@@ -43,6 +49,13 @@ globals:
     restore_value: false
     initial_value: 'false'
 
+  # True while sleep_or_stay is holding the board up for USB and nothing else,
+  # so pulling the cable knows it may put the board straight down. Per-boot.
+  - id: usb_hold
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
   # Set by wake_cycle, read by wake_cycle -- whether this wake has earned a
   # refresh. Per-wake, so it is never restored.
   - id: want_refresh
@@ -59,6 +72,46 @@ binary_sensor:
     name: "Disable Deep Sleep"
     entity_id: ${ha_disable_deep_sleep}
 
+  # Is the charging cable in? R3 100k from the pigtail's VBUS to the pin, R4
+  # 150k from the pin to GND: plugged in reads 3.0 V, unplugged R4 holds it at
+  # 0. GPIO34 is input-only with no internal pulls, so R4 IS the pull-down --
+  # without it fitted the pin floats and this reads at random.
+  - platform: gpio
+    id: usb_power
+    name: "USB Power"
+    device_class: plug
+    entity_category: diagnostic
+    pin:
+      number: ${usb_sense_pin}
+      mode: INPUT
+      allow_other_uses: true     # it is the deep-sleep wake pin too
+    filters:
+      # A plug going in bounces. Ride it out rather than flap the hold.
+      - delayed_on_off: 200ms
+    # Either edge re-decides through sleep_or_stay, unless a wake is in flight:
+    # wake_cycle hands over to sleep_or_stay itself once its draw is done, and
+    # cutting in would leave half an image on the glass.
+    on_press:
+      - if:
+          condition:
+            not:
+              script.is_running: wake_cycle
+          then:
+            - logger.log: "USB in."
+            - script.execute: sleep_or_stay
+    on_release:
+      # Only when the cable was the one thing holding the board up. Otherwise
+      # the toggle or the cold-boot window is in charge, and both keep going.
+      - if:
+          condition:
+            and:
+              - lambda: 'return id(usb_hold);'
+              - not:
+                  script.is_running: wake_cycle
+          then:
+            - logger.log: "USB out."
+            - script.execute: sleep_or_stay
+
 button:
   - platform: template
     name: "Refresh Display"
@@ -73,6 +126,14 @@ deep_sleep:
   id: deep_sleep_ctl
   sleep_duration: ${sleep_duration}
   run_duration: ${max_awake}
+  # Plugging in wakes a sleeping board straight away (ext0, pin high). And if
+  # the cable goes in between sleep_or_stay deciding and the board going down,
+  # KEEP_AWAKE refuses to sleep with the pin already high -- usb_power's
+  # on_press then catches it and holds it properly.
+  wakeup_pin:
+    number: ${usb_sense_pin}
+    allow_other_uses: true
+  wakeup_pin_mode: KEEP_AWAKE
 
 script:
   # One pass: get a clock, get the API, draw once, then hand over to
@@ -211,7 +272,8 @@ script:
       - script.execute: sleep_or_stay
 
   # The only place that sleeps. Checked after the draw, every wake, so the
-  # toggle takes effect on the next wake at the latest.
+  # toggle takes effect on the next wake at the latest. USB is checked here
+  # too, and its sensor also calls in the moment the cable goes in or out.
   - id: sleep_or_stay
     mode: restart
     then:
@@ -232,13 +294,25 @@ script:
             - delay: ${cold_boot_awake}
       - if:
           condition:
-            and:
-              - api.connected:
-              - binary_sensor.is_on: deep_sleep_disable_ha
+            or:
+              - binary_sensor.is_on: usb_power
+              - and:
+                  - api.connected:
+                  - binary_sensor.is_on: deep_sleep_disable_ha
           then:
+            - if:
+                condition:
+                  and:
+                    - api.connected:
+                    - binary_sensor.is_on: deep_sleep_disable_ha
+                then:
+                  - logger.log: "Hold-awake toggle is on. Staying up for OTA."
+                  - lambda: 'id(usb_hold) = false;'
+                else:
+                  - logger.log: "On USB power. Staying up."
+                  - lambda: 'id(usb_hold) = true;'
             # prevent() also cancels the run_duration failsafe, so the board
-            # stays up for as long as the toggle is on -- the OTA window.
-            - logger.log: "Hold-awake toggle is on. Staying up for OTA."
+            # stays up for as long as the hold lasts -- the OTA window.
             - deep_sleep.prevent: deep_sleep_ctl
             # Same cadence a sleeping board keeps, so the knob means the same
             # thing either way.
@@ -246,6 +320,7 @@ script:
             - script.execute: wake_cycle
           else:
             - logger.log: "Sleeping."
+            - lambda: 'id(usb_hold) = false;'
             # A manual enter overrides a prevent() from an earlier pass, so
             # turning the toggle back off puts the board down on the next pass.
             - deep_sleep.enter:

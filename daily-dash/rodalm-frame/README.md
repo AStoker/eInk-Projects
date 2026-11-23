@@ -210,13 +210,15 @@ until steps 1–2 pass.
 
 ### USB-present sense
 
-Two resistors (R3, R4) tell the ESP32 the charging cable is in. It isn't a button. It lets
-the firmware:
-- show "USB power" in HA, so a 100 % reading while plugged in reads correctly;
-- **stay awake on USB**, so plugging in opens an OTA window (ESPHome `deep_sleep: wakeup_pin`
-  with `wakeup_pin_mode: KEEP_AWAKE`, to confirm when the firmware is written);
-- make the low-battery cutoff safe: show "charge me", sleep with no timer, and wake on
-  plug-in.
+Two resistors (R3, R4) tell the ESP32 the charging cable is in. It isn't a button. The
+firmware (`daily-dash/packages/sleep.yaml`) uses it to:
+- show **USB Power** in HA, so a 100 % reading while plugged in reads correctly;
+- **stay awake on USB**, redrawing on the usual cadence, so plugging in opens an OTA window;
+- **wake the moment it's plugged in** (`deep_sleep: wakeup_pin: GPIO34`, ext0), and go back to
+  sleep as soon as it's unplugged, once any draw in progress has finished.
+
+Still to come: the low-battery cutoff, which leans on the same pin: show "charge me", sleep
+with no timer, and wake on plug-in.
 
 ### Charger settings
 
@@ -307,6 +309,7 @@ inside the pocket.
 - [x] Coupons: rebate fit, tab ledges and ribbon path all good
 - [x] Insert bores set from the measured ODs (3.2 / 2.7)
 - [ ] Print the mat, cassette, lid and strut
-- [ ] Firmware: the USB-present sensor, stay-awake on USB, and the low-battery cutoff.
+- [x] Firmware: the USB-present sensor and stay-awake on USB
+- [ ] Firmware: the low-battery cutoff
 - [ ] Repoint `daily-dash.yaml`'s hardware pointer from `../stand-4.2in/README.md` to this
       folder.

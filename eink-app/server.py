@@ -160,16 +160,28 @@ def library_index(count: int, offset: int = 0) -> int:
     return (step + offset) % count
 
 
-def _state(entity: str) -> str | None:
-    """One entity's state, or None when Core did not answer."""
+def _state_full(entity: str) -> tuple[str, float | None] | None:
+    """One entity's state and when it last changed (epoch seconds), or None
+    when Core did not answer."""
     if not agenda.TOKEN:
         return None
     got = agenda._call(f"states/{entity}", quiet=True)  # noqa: SLF001
     if got is None:
         return None
-    if isinstance(got, dict):
-        return str(got.get("state", ""))
-    return ""  # answered, but no such entity
+    if not isinstance(got, dict):
+        return "", None  # answered, but no such entity
+    since = None
+    try:
+        since = datetime.fromisoformat(str(got.get("last_changed"))).timestamp()
+    except ValueError:
+        pass
+    return str(got.get("state", "")), since
+
+
+def _state(entity: str) -> str | None:
+    """One entity's state, or None when Core did not answer."""
+    got = _state_full(entity)
+    return None if got is None else got[0]
 
 
 def generating(previous: bool) -> bool:
@@ -194,15 +206,35 @@ def theme_slug(text: str | None) -> str:
     return slug or DEFAULT_THEME
 
 
-def current_theme(previous: str) -> str:
-    state = _state(THEME_TEXT)
-    return previous if state is None else theme_slug(state)
+def current_theme(previous: tuple[str, float | None]) -> tuple[str, float | None]:
+    """The theme as a folder name, and since when it has been set.
+
+    A Core miss keeps the last answer, like the generate switch does. `since`
+    is None when that is not known, which the archive and the picker both read
+    as "cannot tell", never as "long ago".
+    """
+    got = _state_full(THEME_TEXT)
+    if got is None:
+        return previous
+    return theme_slug(got[0]), got[1]
 
 
 def library_folder(blob: "Blob") -> str:
-    """The top-level library folder a picture sits in ("" for the root)."""
+    """The theme a library picture belongs to: its top-level folder. Pictures
+    loose in the library root predate theming and count as the default set."""
     parts = blob.source.relative_to(LIBRARY_DIR).parts
-    return parts[0] if len(parts) > 1 else ""
+    return parts[0] if len(parts) > 1 else DEFAULT_THEME
+
+
+def made_since(blob: "Blob", since: float | None) -> bool:
+    """Whether a render was written after `since` -- i.e. under the theme that
+    has been set since then. Unknown counts as yes, as before themes existed."""
+    if since is None:
+        return True
+    try:
+        return blob.source.stat().st_mtime >= since
+    except OSError:
+        return True
 
 
 def source_ident(path: Path) -> str:
@@ -229,6 +261,10 @@ class Library:
         self._library: list[Blob] = []
         self._generate = True
         self._theme = DEFAULT_THEME
+        self._theme_since: float | None = None
+        # Whether tonight's renders were made under the theme set now. A theme
+        # changed during the day leaves them belonging to the old one.
+        self._ai_on_theme = True
         self._archived = self._load_archived()
         OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -301,23 +337,37 @@ class Library:
         except OSError as exc:
             LOG.warning("could not record archived renders: %s", exc)
 
-    def _archive(self, ai: dict[str, Blob], theme: str) -> None:
+    def _archive(self, ai: dict[str, Blob], theme: str, since: float | None) -> None:
         hashes = {slot: blob.ident[:16] for slot, blob in ai.items()}
-        if self._archived is None:
-            # The renders already on disk when this first runs were made under
-            # whatever theme was set that night, which is not knowable now.
-            # Filing them under today's theme would put them in the wrong
-            # folder, so the archive starts with the next render.
-            self._archived = set(hashes.values())
-            self._save_archived()
-            return
+        first_run = self._archived is None
+        if first_run:
+            self._archived = set()
         fresh = {slot: h for slot, h in hashes.items() if h not in self._archived}
         if not fresh:
+            if first_run:
+                self._save_archived()
             return
+        # A render belongs to the theme that was set when it was written. When
+        # the theme's last change is known, that is decidable: a render newer
+        # than the change was made under the current theme, an older one under
+        # some earlier theme this cannot name -- so it is recorded as seen and
+        # not filed, rather than filed in the wrong folder. When it is not
+        # known, the first run files nothing (the renders on disk could be from
+        # any theme) and later runs file under the current theme, since a fresh
+        # render is normally picked up within a scan of being written.
         day = datetime.now(agenda.timezone()).strftime("%Y-%m-%d")
         folder = LIBRARY_DIR / theme
         for slot, h in fresh.items():
             src = ai[slot].source
+            if since is None and first_run:
+                self._archived.add(h)
+                LOG.info("not filing %s: the theme it was made under is unknown", src.name)
+                continue
+            if not made_since(ai[slot], since):
+                self._archived.add(h)
+                LOG.info("not filing %s: made before the theme was set to %s",
+                         src.name, theme)
+                continue
             dest = folder / f"{day}_{slot}_{h[:8]}{src.suffix.lower()}"
             try:
                 folder.mkdir(parents=True, exist_ok=True)
@@ -354,8 +404,11 @@ class Library:
         generate = generating(self._generate)
         if generate != self._generate:
             LOG.info("AI source -> %s", "generated" if generate else "library")
-        theme = current_theme(self._theme)
-        self._archive(ai, theme)
+        theme, since = current_theme((self._theme, self._theme_since))
+        if theme != self._theme:
+            LOG.info("theme -> %s", theme)
+        self._archive(ai, theme, since)
+        on_theme = all(made_since(b, since) for b in ai.values())
 
         library = []
         for src in sorted(_images(LIBRARY_DIR, recursive=True)):
@@ -368,7 +421,8 @@ class Library:
 
         with self._lock:
             self._photos, self._ai = photos, ai
-            self._library, self._generate, self._theme = library, generate, theme
+            self._library, self._generate = library, generate
+            self._theme, self._theme_since, self._ai_on_theme = theme, since, on_theme
         self._prune({b.path.name for b in photos}
                     | {b.path.name for b in ai.values()}
                     | {b.path.name for b in library})
@@ -381,18 +435,30 @@ class Library:
 
     # -- selection ----------------------------------------------------------
     def themed_library(self) -> list[Blob]:
-        """The current theme's folder, or the whole library if it has none.
+        """The current theme's saved pictures, and nothing from any other theme.
 
-        Caller holds the lock. Falling back to everything means a theme with
-        nothing saved yet still shows something rather than the stale renders.
+        Caller holds the lock. Empty when the theme has nothing saved yet; the
+        picker then shows the latest renders instead, never the whole library.
         """
-        own = [b for b in self._library if library_folder(b) == self._theme]
-        return own or list(self._library)
+        return [b for b in self._library if library_folder(b) == self._theme]
+
+    def ai_source(self) -> str:
+        """Where AI mode's picture comes from right now. Caller holds the lock.
+
+        The theme's saved set when generation is off, and also when it is on
+        but the theme has changed since the last renders were made -- those
+        belong to the old theme until tonight's job. The renders otherwise,
+        including whenever the theme has nothing saved yet: they are the
+        closest thing to it there is, and a blank panel helps nobody.
+        """
+        if self.themed_library() and (not self._generate or not self._ai_on_theme):
+            return "library"
+        return "generated"
 
     def current(self, mode: str, offset: int = 0) -> Blob | None:
         with self._lock:
             photos, ai = list(self._photos), dict(self._ai)
-            library, generate = self.themed_library(), self._generate
+            library, source = self.themed_library(), self.ai_source()
 
         if mode.lower().startswith("photo"):
             if not photos:
@@ -404,9 +470,7 @@ class Library:
             idx = (int(time.time() // PHOTO_ROTATE_SECONDS) + offset) % len(photos)
             return photos[idx]
 
-        # Library when generation is switched off. An empty library falls back
-        # to whatever was last generated rather than blanking the panel.
-        if not generate and library:
+        if source == "library":
             return library[library_index(len(library), offset)]
 
         slot = current_slot()
@@ -465,7 +529,7 @@ class Handler(BaseHTTPRequestHandler):
             with self.library._lock:  # noqa: SLF001
                 lib = self.library
                 counts = (len(lib._photos), len(lib._ai), len(lib.themed_library()))
-                generate, theme = lib._generate, lib._theme
+                source, theme = lib.ai_source(), lib._theme
             return self._json(200, {
                 "ok": True,
                 "version": VERSION,
@@ -473,7 +537,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ai": counts[1],
                 "library": counts[2],
                 "theme": theme,
-                "ai_source": "generated" if generate or not counts[2] else "library",
+                "ai_source": source,
                 "slot": current_slot(),
             })
 
@@ -508,6 +572,8 @@ class Handler(BaseHTTPRequestHandler):
                     "ai": {k: v.source.name for k, v in self.library._ai.items()},
                     "library": [str(b.source.relative_to(LIBRARY_DIR)) for b in self.library._library],
                     "theme": self.library._theme,
+                    "renders_on_theme": self.library._ai_on_theme,
+                    "ai_source": self.library.ai_source(),
                     "cycling": [str(b.source.relative_to(LIBRARY_DIR)) for b in self.library.themed_library()],
                     "generate": self.library._generate,
                     "slot": current_slot(),

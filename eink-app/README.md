@@ -134,16 +134,23 @@ old converter made, and the panel is told the picture moved.
 
 Each new nightly render is copied to `/media/eink/ai-library/<theme>/`, named
 `<date>_<slot>_<hash>.png`, where `<theme>` is the theme text as a folder name
-(`default` when blank). Archived hashes live in `/data/archived.json`, so a
-picture deleted from the library stays deleted.
+(`default` when blank). A render is filed under the theme that was set when it
+was written: one older than the theme's last change belongs to an earlier theme
+and is not filed at all, rather than filed in the wrong folder. Archived hashes
+live in `/data/archived.json`, so a picture deleted from the library stays
+deleted. Pictures loose in the library root count as the `default` set.
 
-Turn `input_boolean.eink_daily_dash_generate_ai` off and AI mode stops using
-the nightly renders and cycles the current theme's folder instead (the whole
-library if that folder is empty); the 3am automation checks the same switch and
-stands down. Turn it on to go back. The switch and theme are read on each scan,
-so a change lands within `scan_seconds`, and a Core hiccup keeps the last answer
-rather than bouncing the panel between sources. `GET /health` reports
-`ai_source` and `theme`; `GET /index` lists what is cycling.
+**AI mode only ever shows the current theme.** Turn
+`input_boolean.eink_daily_dash_generate_ai` off and it cycles the current
+theme's folder instead of the nightly renders; the 3am automation checks the
+same switch and stands down. With it on, it shows the renders, except after a
+theme change during the day: those renders belong to the old theme, so until
+tonight's job it cycles the new theme's folder. A theme with nothing saved yet
+shows the latest renders, never the whole library. The switch and theme are
+read on each scan, so a change lands within `scan_seconds`, and a Core hiccup
+keeps the last answer rather than bouncing the panel between sources.
+`GET /health` reports `ai_source` and `theme`; `GET /index` lists what is
+cycling and whether the renders match the theme (`renders_on_theme`).
 
 The picture changes at each time-of-day slot unless `library_rotate_minutes`
 is set, and the panel's Next/Previous offset steps through it like photos.

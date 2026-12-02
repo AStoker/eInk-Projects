@@ -30,7 +30,12 @@ from, and it is the only thing to flip either way:
 | Switch | 3am job | AI mode shows |
 |---|---|---|
 | **on** | Generates morning / day / night | Tonight's three renders, by time of day |
-| **off** | Skips — no GPU renders | The images in `/media/eink/ai-library/`, one per slot (3 a day) |
+| **off** | Skips — no GPU renders | The current theme's images in `/media/eink/ai-library/<theme>/`, one per slot (3 a day) |
+
+Either way, AI mode only shows the theme that is set now. With the switch on and
+the theme changed during the day, the renders on disk belong to the old theme, so
+the panel cycles the new theme's saved set until tonight's job renders for it. A
+theme with nothing saved yet shows the latest renders.
 
 ### The library is organised by theme
 
@@ -49,9 +54,14 @@ the only one that outlives the day; the RunPod app's own copy is private to it.
 
 With generation off, the rotation uses **the current theme's folder only**, so
 setting the theme to `christmas` in December brings back last year's Christmas
-set and nothing from October. A theme with nothing saved yet falls back to the
-whole library. Folders can be added by hand too — any folder whose name matches
-the theme's slug is that theme's set.
+set and nothing from October. A theme with nothing saved yet shows the latest
+renders, never the whole library. Pictures loose in the library root count as
+the `default` set (a blank theme). Folders can be added by hand too — any folder
+whose name matches the theme's slug is that theme's set.
+
+A render is filed under the theme that was set when it was written, which the
+app tells from the theme helper's last change: a render older than that change
+was made under an earlier theme and is left out rather than misfiled.
 
 Deleting a picture you did not like keeps it deleted: archived hashes are
 recorded in the app's `/data/archived.json`, so the still-present nightly file
